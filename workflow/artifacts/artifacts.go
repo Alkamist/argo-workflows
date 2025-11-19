@@ -6,18 +6,14 @@ import (
 	gohttp "net/http"
 
 	wfv1 "github.com/argoproj/argo-workflows/v3/pkg/apis/workflow/v1alpha1"
-	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/azure"
 	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/common"
-	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/gcs"
 	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/git"
 	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/hdfs"
 	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/http"
 	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/logging"
-	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/oss"
 	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/plugin"
 	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/raw"
 	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/resource"
-	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/s3"
 )
 
 var ErrUnsupportedDriver = fmt.Errorf("unsupported artifact driver")
@@ -35,81 +31,6 @@ func NewDriver(ctx context.Context, art *wfv1.Artifact, ri resource.Interface) (
 }
 
 func newDriver(ctx context.Context, art *wfv1.Artifact, ri resource.Interface) (common.ArtifactDriver, error) {
-	if art.S3 != nil {
-		var accessKey string
-		var secretKey string
-		var sessionToken string
-		var serverSideCustomerKey string
-		var kmsKeyID string
-		var kmsEncryptionContext string
-		var enableEncryption bool
-		var caKey string
-
-		if art.S3.AccessKeySecret != nil && art.S3.AccessKeySecret.Name != "" {
-			accessKeyBytes, err := ri.GetSecret(ctx, art.S3.AccessKeySecret.Name, art.S3.AccessKeySecret.Key)
-			if err != nil {
-				return nil, err
-			}
-			accessKey = accessKeyBytes
-			secretKeyBytes, err := ri.GetSecret(ctx, art.S3.SecretKeySecret.Name, art.S3.SecretKeySecret.Key)
-			if err != nil {
-				return nil, err
-			}
-			secretKey = secretKeyBytes
-
-			if art.S3.SessionTokenSecret != nil && art.S3.SessionTokenSecret.Name != "" {
-				sessionTokenBytes, err := ri.GetSecret(ctx, art.S3.SessionTokenSecret.Name, art.S3.SessionTokenSecret.Key)
-				if err != nil {
-					return nil, err
-				}
-				sessionToken = sessionTokenBytes
-			}
-		}
-
-		if art.S3.EncryptionOptions != nil {
-			if art.S3.EncryptionOptions.ServerSideCustomerKeySecret != nil {
-				if art.S3.EncryptionOptions.KmsKeyId != "" {
-					return nil, fmt.Errorf("serverSideCustomerKeySecret and kmsKeyId cannot be set together")
-				}
-
-				serverSideCustomerKeyBytes, err := ri.GetSecret(ctx, art.S3.EncryptionOptions.ServerSideCustomerKeySecret.Name, art.S3.EncryptionOptions.ServerSideCustomerKeySecret.Key)
-				if err != nil {
-					return nil, err
-				}
-				serverSideCustomerKey = serverSideCustomerKeyBytes
-			}
-
-			enableEncryption = art.S3.EncryptionOptions.EnableEncryption
-			kmsKeyID = art.S3.EncryptionOptions.KmsKeyId
-			kmsEncryptionContext = art.S3.EncryptionOptions.KmsEncryptionContext
-		}
-
-		if art.S3.CASecret != nil && art.S3.CASecret.Name != "" {
-			caBytes, err := ri.GetSecret(ctx, art.S3.CASecret.Name, art.S3.CASecret.Key)
-			if err != nil {
-				return nil, err
-			}
-			caKey = caBytes
-		}
-
-		driver := s3.ArtifactDriver{
-			Endpoint:              art.S3.Endpoint,
-			AccessKey:             accessKey,
-			SecretKey:             secretKey,
-			SessionToken:          sessionToken,
-			Secure:                art.S3.Insecure == nil || !*art.S3.Insecure,
-			TrustedCA:             caKey,
-			Region:                art.S3.Region,
-			RoleARN:               art.S3.RoleARN,
-			UseSDKCreds:           art.S3.UseSDKCreds,
-			KmsKeyID:              kmsKeyID,
-			KmsEncryptionContext:  kmsEncryptionContext,
-			EnableEncryption:      enableEncryption,
-			ServerSideCustomerKey: serverSideCustomerKey,
-		}
-
-		return &driver, nil
-	}
 	if art.HTTP != nil {
 		var client *gohttp.Client
 		driver := http.ArtifactDriver{}
@@ -214,66 +135,6 @@ func newDriver(ctx context.Context, art *wfv1.Artifact, ri resource.Interface) (
 	}
 	if art.Raw != nil {
 		return &raw.ArtifactDriver{}, nil
-	}
-
-	if art.OSS != nil {
-		var accessKey string
-		var secretKey string
-
-		if !art.OSS.UseSDKCreds && art.OSS.AccessKeySecret != nil && art.OSS.AccessKeySecret.Name != "" {
-			accessKeyBytes, err := ri.GetSecret(ctx, art.OSS.AccessKeySecret.Name, art.OSS.AccessKeySecret.Key)
-			if err != nil {
-				return nil, err
-			}
-			accessKey = accessKeyBytes
-			secretKeyBytes, err := ri.GetSecret(ctx, art.OSS.SecretKeySecret.Name, art.OSS.SecretKeySecret.Key)
-			if err != nil {
-				return nil, err
-			}
-			secretKey = secretKeyBytes
-		}
-
-		driver := oss.ArtifactDriver{
-			Endpoint:      art.OSS.Endpoint,
-			AccessKey:     accessKey,
-			SecretKey:     secretKey,
-			SecurityToken: art.OSS.SecurityToken,
-			UseSDKCreds:   art.OSS.UseSDKCreds,
-		}
-		return &driver, nil
-	}
-
-	if art.GCS != nil {
-		driver := gcs.ArtifactDriver{}
-		if art.GCS.ServiceAccountKeySecret != nil && art.GCS.ServiceAccountKeySecret.Name != "" {
-			serviceAccountKeyBytes, err := ri.GetSecret(ctx, art.GCS.ServiceAccountKeySecret.Name, art.GCS.ServiceAccountKeySecret.Key)
-			if err != nil {
-				return nil, err
-			}
-			serviceAccountKey := serviceAccountKeyBytes
-			driver.ServiceAccountKey = serviceAccountKey
-		}
-		// key is not set, assume it is using Workload Idendity
-		return &driver, nil
-	}
-
-	if art.Azure != nil {
-		var accountKey string
-
-		if !art.Azure.UseSDKCreds && art.Azure.AccountKeySecret != nil && art.Azure.AccountKeySecret.Name != "" {
-			accountKeyBytes, err := ri.GetSecret(ctx, art.Azure.AccountKeySecret.Name, art.Azure.AccountKeySecret.Key)
-			if err != nil {
-				return nil, err
-			}
-			accountKey = accountKeyBytes
-		}
-		driver := azure.ArtifactDriver{
-			AccountKey:  accountKey,
-			Container:   art.Azure.Container,
-			Endpoint:    art.Azure.Endpoint,
-			UseSDKCreds: art.Azure.UseSDKCreds,
-		}
-		return &driver, nil
 	}
 
 	if art.Plugin != nil {

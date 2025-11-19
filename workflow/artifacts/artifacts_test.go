@@ -6,12 +6,10 @@ import (
 
 	"github.com/argoproj/argo-workflows/v3/util/logging"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	apiv1 "k8s.io/api/core/v1"
 
 	wfv1 "github.com/argoproj/argo-workflows/v3/pkg/apis/workflow/v1alpha1"
-	"github.com/argoproj/argo-workflows/v3/workflow/artifacts/s3"
 )
 
 type mockResourceInterface struct{}
@@ -56,11 +54,6 @@ func TestNewDriverS3(t *testing.T) {
 		}},
 	}
 
-	got, err := newDriver(logging.TestContext(t.Context()), art, &mockResourceInterface{})
+	_, err := newDriver(logging.TestContext(t.Context()), art, &mockResourceInterface{})
 	require.NoError(t, err)
-
-	artDriver := got.(*s3.ArtifactDriver)
-	assert.Equal(t, art.S3.AccessKeySecret.Key+"-secret", artDriver.AccessKey)
-	assert.Equal(t, art.S3.SecretKeySecret.Key+"-secret", artDriver.SecretKey)
-	assert.Equal(t, art.S3.SessionTokenSecret.Key+"-secret", artDriver.SessionToken)
 }
